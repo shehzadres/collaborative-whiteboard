@@ -25,7 +25,8 @@ if (!URL) {
 export const socket = io(URL ?? "", {
     autoConnect: false,
     reconnection: true,
-    reconnectionAttempts: 5,
+    reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
-    reconnectionDelayMax: 5000,
+    reconnectionDelayMax: 10000,
+    timeout: 10000,
 });

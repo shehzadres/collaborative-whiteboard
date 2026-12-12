@@ -1,5 +1,6 @@
 import express from "express";
 import http from "http";
+import mongoose from "mongoose";
 import cors from "cors";
 import dotenv from "dotenv";
 import { Server } from "socket.io";
@@ -18,11 +19,30 @@ app.use(
         origin: [
             "http://localhost:3000",
             "https://collaborative-whiteboard-zeta-nine.vercel.app",
+            /^http:\/\/(localhost|127\.0\.0\.1):\d+$/,
             /https:\/\/collaborative-whiteboard-.*\.vercel\.app$/,
         ],
         credentials: true,
     })
 );
+
+app.get("/health", (_req, res) => {
+    const databaseReady = mongoose.connection.readyState === 1;
+    res.status(databaseReady ? 200 : 503).json({
+        status: databaseReady ? "ok" : "degraded",
+        service: "whiteboard-backend",
+        database: databaseReady ? "connected" : "disconnected",
+    });
+});
+
+app.get("/api/health", (_req, res) => {
+    const databaseReady = mongoose.connection.readyState === 1;
+    res.status(databaseReady ? 200 : 503).json({
+        status: databaseReady ? "ok" : "degraded",
+        service: "whiteboard-backend",
+        database: databaseReady ? "connected" : "disconnected",
+    });
+});
 
 const server = http.createServer(app);
 
@@ -31,6 +51,7 @@ const io = new Server(server, {
         origin: [
             "http://localhost:3000",
             "https://collaborative-whiteboard-zeta-nine.vercel.app",
+            /^http:\/\/(localhost|127\.0\.0\.1):\d+$/,
             /https:\/\/collaborative-whiteboard-.*\.vercel\.app$/,
         ],
         methods: ["GET", "POST"],
@@ -41,6 +62,11 @@ const io = new Server(server, {
 // =====================================
 // HELPERS
 // =====================================
+
+function isValidRoomId(roomId) {
+    return typeof roomId === "string" &&
+        /^[a-z0-9-]{3,64}$/i.test(roomId);
+}
 
 function replay(eventLog) {
     const activeStrokes = new Map();
@@ -134,51 +160,60 @@ io.on("connection", (socket) => {
     // JOIN ROOM
     // =========================
 
-    socket.on(
-        "join-room",
-        async (roomId) => {
-            try {
-                socket.join(roomId);
+    socket.on("join-room", async (payload, acknowledge) => {
+        const request = typeof payload === "string" ? { roomId: payload } : (payload || {});
+        const roomId = request.roomId;
+        const userId = typeof request.userId === "string" && request.userId.length <= 128
+            ? request.userId
+            : socket.id;
 
-                socket.data.roomId =
-                    roomId;
-
-                let board =
-                    await Board.findOne({
-                        roomId,
-                    });
-
-                if (!board) {
-                    board =
-                        await Board.create({
-                            roomId,
-                            eventLog: [],
-                        });
-                }
-
-                const currentBoard =
-                    replay(
-                        board.eventLog
-                    );
-
-                socket.emit(
-                    "board-history",
-                    currentBoard
-                );
-
-                setTimeout(() => {
-                    broadcastUsers(
-                        roomId
-                    );
-                }, 50);
-            } catch (err) {
-                console.error(
-                    "JOIN ERROR:",
-                    err
-                );
-            }
+        if (!isValidRoomId(roomId)) {
+            const message = "Invalid room ID. Use a room link containing 3–64 letters, numbers or hyphens.";
+            socket.emit("room-error", { message });
+            if (typeof acknowledge === "function") acknowledge({ ok: false, message });
+            return;
         }
-    );
+
+        try {
+            const previousRoomId = socket.data.roomId;
+            if (previousRoomId && previousRoomId !== roomId) {
+                socket.leave(previousRoomId);
+                io.to(previousRoomId).emit("cursor-left", { userId: socket.data.userId || socket.id });
+                broadcastUsers(previousRoomId);
+            }
+
+            let board = await Board.findOne({ roomId });
+            if (!board) {
+                board = await Board.create({ roomId, eventLog: [] });
+            }
+
+            socket.join(roomId);
+            socket.data.roomId = roomId;
+            socket.data.userId = userId;
+
+            socket.emit("board-history", replay(board.eventLog));
+            setTimeout(() => broadcastUsers(roomId), 50);
+
+            if (typeof acknowledge === "function") acknowledge({ ok: true });
+        } catch (err) {
+            console.error("JOIN ERROR:", err);
+            const message = "The room could not be loaded because the server or database is unavailable.";
+            socket.emit("room-error", { message });
+            if (typeof acknowledge === "function") acknowledge({ ok: false, message });
+        }
+    });
+
+    socket.on("leave-room", (payload = {}) => {
+        const roomId = payload.roomId;
+        const userId = socket.data.userId || payload.userId || socket.id;
+        if (!roomId || socket.data.roomId !== roomId) return;
+
+        socket.leave(roomId);
+        io.to(roomId).emit("cursor-left", { userId });
+        delete socket.data.roomId;
+        delete socket.data.userId;
+        broadcastUsers(roomId);
+    });
 
     // =========================
     // DRAW
@@ -214,6 +249,7 @@ io.on("connection", (socket) => {
                     "DRAW ERROR:",
                     err
                 );
+                socket.emit("operation-error", { message: "This drawing could not be saved. Check your connection and retry." });
             }
         }
     );
@@ -262,6 +298,7 @@ io.on("connection", (socket) => {
                     "MOVE ERROR:",
                     err
                 );
+                socket.emit("operation-error", { message: "The selected item could not be moved. Check your connection and retry." });
             }
         }
     );
@@ -291,6 +328,7 @@ io.on("connection", (socket) => {
             });
         } catch (err) {
             console.error("GROUP MOVE ERROR:", err);
+            socket.emit("operation-error", { message: "The selected group could not be moved. Check your connection and retry." });
         }
     });
 
@@ -360,6 +398,7 @@ io.on("connection", (socket) => {
                     "UNDO ERROR:",
                     err
                 );
+                socket.emit("operation-error", { message: "Undo could not be saved. Check your connection and retry." });
             }
         }
     );
@@ -443,6 +482,7 @@ io.on("connection", (socket) => {
                     "REDO ERROR:",
                     err
                 );
+                socket.emit("operation-error", { message: "Redo could not be saved. Check your connection and retry." });
             }
         }
     );
@@ -485,6 +525,7 @@ io.on("connection", (socket) => {
                     "DELETE ERROR:",
                     err
                 );
+                socket.emit("operation-error", { message: "The deletion could not be saved. Check your connection and retry." });
             }
         }
     );
@@ -493,24 +534,16 @@ io.on("connection", (socket) => {
     // CURSORS
     // =========================
 
-    socket.on(
-        "cursor-move",
-        ({
-            roomId,
+    socket.on("cursor-move", ({ roomId, x, y }) => {
+        if (!roomId || socket.data.roomId !== roomId) return;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+
+        socket.to(roomId).emit("cursor-update", {
+            userId: socket.data.userId || socket.id,
             x,
             y,
-            userId,
-        }) => {
-            socket.to(roomId).emit(
-                "cursor-update",
-                {
-                    userId,
-                    x,
-                    y,
-                }
-            );
-        }
-    );
+        });
+    });
 
     // =========================
     // DISCONNECT
@@ -519,21 +552,15 @@ io.on("connection", (socket) => {
     socket.on(
         "disconnect",
         () => {
-            const roomId =
-                socket.data.roomId;
+            const roomId = socket.data.roomId;
+            const userId = socket.data.userId || socket.id;
 
             if (!roomId) return;
 
-            setTimeout(() => {
-                broadcastUsers(
-                    roomId
-                );
-            }, 50);
+            io.to(roomId).emit("cursor-left", { userId });
+            setTimeout(() => broadcastUsers(roomId), 50);
 
-            console.log(
-                "User disconnected:",
-                socket.id
-            );
+            console.log("User disconnected:", socket.id);
         }
     );
 });
