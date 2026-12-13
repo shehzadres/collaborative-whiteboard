@@ -7,6 +7,7 @@ import { Server } from "socket.io";
 
 import { connectDB } from "./db/connect.js";
 import Board from "./models/Board.js";
+import { isSocketRoomMember } from "./security/roomAccess.js";
 
 dotenv.config();
 
@@ -206,7 +207,7 @@ io.on("connection", (socket) => {
     socket.on("leave-room", (payload = {}) => {
         const roomId = payload?.roomId;
         const userId = socket.data.userId || socket.id;
-        if (!roomId || socket.data.roomId !== roomId) return;
+        if (!roomId || !isSocketRoomMember(socket, roomId)) return;
 
         socket.leave(roomId);
         io.to(roomId).emit("cursor-left", { userId });
@@ -223,7 +224,7 @@ io.on("connection", (socket) => {
         "draw",
         async (payload = {}) => {
             const { roomId, stroke } = payload || {};
-            if (socket.data.roomId !== roomId || !stroke || typeof stroke !== "object") return;
+            if (!isSocketRoomMember(socket, roomId) || !stroke || typeof stroke !== "object") return;
             if (typeof stroke.id !== "string" || stroke.id.length > 128) return;
             const userId = socket.data.userId || socket.id;
             const safeStroke = { ...stroke, userId };
@@ -267,7 +268,7 @@ io.on("connection", (socket) => {
         async (payload = {}) => {
             const { roomId, strokeId, x, y } = payload || {};
             try {
-                if (socket.data.roomId !== roomId) return;
+                if (!isSocketRoomMember(socket, roomId)) return;
                 if (typeof strokeId !== "string" || strokeId.length > 128) return;
                 if (!Number.isFinite(x) || !Number.isFinite(y)) return;
                 const userId = socket.data.userId || socket.id;
@@ -313,7 +314,7 @@ io.on("connection", (socket) => {
     socket.on("move-group", async (payload = {}) => {
         const { roomId, strokeIds, dx, dy } = payload || {};
         try {
-            if (socket.data.roomId !== roomId) return;
+            if (!isSocketRoomMember(socket, roomId)) return;
             if (!Array.isArray(strokeIds) || strokeIds.length > 500 ||
                 !strokeIds.every((id) => typeof id === "string" && id.length <= 128) ||
                 !Number.isFinite(dx) || !Number.isFinite(dy)) return;
@@ -349,7 +350,7 @@ io.on("connection", (socket) => {
         async (payload = {}) => {
             const { roomId } = payload || {};
             try {
-                if (socket.data.roomId !== roomId) return;
+                if (!isSocketRoomMember(socket, roomId)) return;
                 const userId = socket.data.userId || socket.id;
                 const board =
                     await Board.findOne({
@@ -504,7 +505,7 @@ io.on("connection", (socket) => {
         async (payload = {}) => {
             const { roomId, strokeId } = payload || {};
             try {
-                if (socket.data.roomId !== roomId) return;
+                if (!isSocketRoomMember(socket, roomId)) return;
                 if (typeof strokeId !== "string" || strokeId.length > 128) return;
                 const userId = socket.data.userId || socket.id;
                 const board =
@@ -543,7 +544,7 @@ io.on("connection", (socket) => {
     // =========================
 
     socket.on("cursor-move", ({ roomId, x, y }) => {
-        if (!roomId || socket.data.roomId !== roomId) return;
+        if (!roomId || !isSocketRoomMember(socket, roomId)) return;
         if (!Number.isFinite(x) || !Number.isFinite(y)) return;
 
         socket.to(roomId).emit("cursor-update", {
