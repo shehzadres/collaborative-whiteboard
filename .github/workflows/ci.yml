@@ -33,6 +33,9 @@ jobs:
         run: npm ci
         working-directory: backend
       - name: Run backend security tests
+        run: npm test
+        working-directory: backend
+      - name: Run backend security tests
         run: node --test backend/test/*.test.js
       - name: Lint frontend
         run: npm run lint
