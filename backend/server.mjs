@@ -418,11 +418,11 @@ io.on("connection", (socket) => {
 
     socket.on(
         "redo-stroke",
-        async ({
-            roomId,
-            userId,
-        }) => {
+        async (payload = {}) => {
+            const { roomId } = payload || {};
             try {
+                if (!isSocketRoomMember(socket, roomId)) return;
+                const userId = socket.data.userId || socket.id;
                 const board =
                     await Board.findOne({
                         roomId,
