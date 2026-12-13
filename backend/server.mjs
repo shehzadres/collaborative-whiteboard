@@ -204,8 +204,8 @@ io.on("connection", (socket) => {
     });
 
     socket.on("leave-room", (payload = {}) => {
-        const roomId = payload.roomId;
-        const userId = socket.data.userId || payload.userId || socket.id;
+        const roomId = payload?.roomId;
+        const userId = socket.data.userId || socket.id;
         if (!roomId || socket.data.roomId !== roomId) return;
 
         socket.leave(roomId);
@@ -310,7 +310,8 @@ io.on("connection", (socket) => {
     // MOVE GROUP
     // =========================
 
-    socket.on("move-group", async ({ roomId, strokeIds, dx, dy } = {}) => {
+    socket.on("move-group", async (payload = {}) => {
+        const { roomId, strokeIds, dx, dy } = payload || {};
         try {
             if (socket.data.roomId !== roomId) return;
             if (!Array.isArray(strokeIds) || strokeIds.length > 500 ||
