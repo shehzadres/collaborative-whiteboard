@@ -221,7 +221,12 @@ io.on("connection", (socket) => {
 
     socket.on(
         "draw",
-        async ({ roomId, stroke }) => {
+        async (payload = {}) => {
+            const { roomId, stroke } = payload || {};
+            if (socket.data.roomId !== roomId || !stroke || typeof stroke !== "object") return;
+            if (typeof stroke.id !== "string" || stroke.id.length > 128) return;
+            const userId = socket.data.userId || socket.id;
+            const safeStroke = { ...stroke, userId };
             try {
                 await Board.findOneAndUpdate(
                     { roomId },
@@ -229,9 +234,8 @@ io.on("connection", (socket) => {
                         $push: {
                             eventLog: {
                                 type: "draw",
-                                stroke,
-                                userId:
-                                    stroke.userId,
+                                stroke: safeStroke,
+                                userId,
                             },
                         },
                     },
@@ -242,7 +246,7 @@ io.on("connection", (socket) => {
 
                 socket.to(roomId).emit(
                     "draw",
-                    stroke
+                    safeStroke
                 );
             } catch (err) {
                 console.error(
@@ -260,14 +264,13 @@ io.on("connection", (socket) => {
 
     socket.on(
         "move-stroke",
-        async ({
-            roomId,
-            strokeId,
-            x,
-            y,
-            userId,
-        }) => {
+        async (payload = {}) => {
+            const { roomId, strokeId, x, y } = payload || {};
             try {
+                if (socket.data.roomId !== roomId) return;
+                if (typeof strokeId !== "string" || strokeId.length > 128) return;
+                if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+                const userId = socket.data.userId || socket.id;
                 const board =
                     await Board.findOne({
                         roomId,
@@ -307,8 +310,12 @@ io.on("connection", (socket) => {
     // MOVE GROUP
     // =========================
 
-    socket.on("move-group", async ({ roomId, strokeIds, dx, dy }) => {
+    socket.on("move-group", async ({ roomId, strokeIds, dx, dy } = {}) => {
         try {
+            if (socket.data.roomId !== roomId) return;
+            if (!Array.isArray(strokeIds) || strokeIds.length > 500 ||
+                !strokeIds.every((id) => typeof id === "string" && id.length <= 128) ||
+                !Number.isFinite(dx) || !Number.isFinite(dy)) return;
             const board = await Board.findOne({ roomId });
             if (!board) return;
 
@@ -338,11 +345,11 @@ io.on("connection", (socket) => {
 
     socket.on(
         "undo-stroke",
-        async ({
-            roomId,
-            userId,
-        }) => {
+        async (payload = {}) => {
+            const { roomId } = payload || {};
             try {
+                if (socket.data.roomId !== roomId) return;
+                const userId = socket.data.userId || socket.id;
                 const board =
                     await Board.findOne({
                         roomId,
@@ -493,12 +500,12 @@ io.on("connection", (socket) => {
 
     socket.on(
         "delete-stroke",
-        async ({
-            roomId,
-            strokeId,
-            userId,
-        }) => {
+        async (payload = {}) => {
+            const { roomId, strokeId } = payload || {};
             try {
+                if (socket.data.roomId !== roomId) return;
+                if (typeof strokeId !== "string" || strokeId.length > 128) return;
+                const userId = socket.data.userId || socket.id;
                 const board =
                     await Board.findOne({
                         roomId,
