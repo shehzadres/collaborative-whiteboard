@@ -1,6 +1,6 @@
 # Collaborative Whiteboard
 
-A production-grade real-time collaborative whiteboard where multiple users can join a shared room and draw together simultaneously. All actions are synchronized instantly over WebSockets and persisted using an event-sourcing architecture.
+A multi-user collaborative whiteboard where multiple users can join a shared room and draw together simultaneously. All actions are synchronized instantly over WebSockets and persisted using an event-sourcing architecture.
 
 **Live Demo:** [collaborative-whiteboard-zeta-nine.vercel.app](https://collaborative-whiteboard-zeta-nine.vercel.app)
 
@@ -118,7 +118,7 @@ collaborative-whiteboard/
 ## Running Locally
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 20.9+
 - A MongoDB Atlas cluster (or local MongoDB)
 
 ### 1. Clone the repo
@@ -138,7 +138,7 @@ cp .env.example .env
 Fill in `.env`:
 
 ```
-MONGO_URI=mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/whiteboard?retryWrites=true&w=majority
+MONGODB_URI=mongodb+srv://<user>:<password>@cluster0.xxxxx.mongodb.net/whiteboard?retryWrites=true&w=majority
 PORT=3001
 ```
 
