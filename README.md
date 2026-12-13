@@ -243,7 +243,7 @@ Board state is derived by replaying `eventLog` — never stored as a flat snapsh
 ## Security model and limitations
 
 - Room access is link-based. Anyone who obtains a room URL can join; this project does not currently provide account-based authentication or per-user room ACLs. Do not use it for confidential boards.
-- The backend validates room IDs and drawing payloads, binds mutations to the socket's currently joined room, and overwrites stroke ownership with the socket's session identity.
+- The backend validates room IDs and drawing payloads, binds mutations to the socket's currently joined room, and ignores per-draw owner IDs in favor of the identity attached at join time. That identity is client-supplied, not a verified account identity.
 - Socket.IO requests are constrained by an origin allowlist and a 1 MB maximum message size. Join and drawing events are rate-limited.
 - Backend security tests cover room membership checks, malformed payloads, and event rate limits. GitHub Actions runs these tests alongside frontend lint and production build checks.
 
