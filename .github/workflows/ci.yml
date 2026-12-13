@@ -32,6 +32,8 @@ jobs:
       - name: Install backend dependencies
         run: npm ci
         working-directory: backend
+      - name: Run backend security tests
+        run: node --test backend/test/*.test.js
       - name: Lint frontend
         run: npm run lint
       - name: Build frontend
